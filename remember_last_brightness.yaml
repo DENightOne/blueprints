@@ -1,0 +1,57 @@
+blueprint:
+  name: Remember and Restore Last Brightness
+  description: >
+    Remembers the last brightness level of a light before it was turned off, 
+    and restores it when the light is turned on. 
+    Useful for Alexa/Matter setups that reset brightness to 100%.
+  domain: automation
+  input:
+    target_light:
+      name: Target Light
+      description: The light to remember and restore brightness for.
+      selector:
+        entity:
+          domain: light
+    brightness_helper:
+      name: Brightness Helper
+      description: An input_number helper used to store the brightness value.
+      selector:
+        entity:
+          domain: input_number
+
+mode: restart
+variables:
+  target_light: !input target_light
+  brightness_helper: !input brightness_helper
+
+trigger:
+  - platform: state
+    entity_id: !input target_light
+
+# We'll handle both directions in one automation
+action:
+  - choose:
+      # When light goes from ON → OFF
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.from_state.state == 'on' and trigger.to_state.state == 'off' }}"
+        sequence:
+          - variables:
+              prev_brightness: "{{ trigger.from_state.attributes.brightness | int(255) }}"
+          - service: input_number.set_value
+            target:
+              entity_id: "{{ brightness_helper }}"
+            data:
+              value: "{{ prev_brightness }}"
+
+      # When light goes from OFF → ON
+      - conditions:
+          - condition: template
+            value_template: "{{ trigger.from_state.state == 'off' and trigger.to_state.state == 'on' }}"
+        sequence:
+          - delay: "00:00:01"  # small delay to let Matter/Alexa finish
+          - service: light.turn_on
+            target:
+              entity_id: "{{ target_light }}"
+            data:
+              brightness: "{{ states(brightness_helper) | int(255) }}"
